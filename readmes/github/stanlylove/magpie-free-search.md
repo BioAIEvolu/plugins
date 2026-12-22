@@ -2,7 +2,7 @@
 
 通过 Magpie 原生 `search` hook 注册 **51 个独立搜索来源**和 **1 个聚合来源**，共 52 个搜索入口。无需为 Agent 配置 MCP，也不会改写 Magpie 已有的搜索设置。
 
-当前版本：`0.10.5`。最近同步的上游基线：[`DDDMUC/dsh-free-search`](https://github.com/DDDMUC/dsh-free-search) `1.2.1`（提交 `b837b2a`）。完整更新历史见 [`CHANGELOG.md`](CHANGELOG.md)。
+当前版本：`0.12.0`。最近同步的上游基线：[`DDDMUC/dsh-free-search`](https://github.com/DDDMUC/dsh-free-search) `1.4.1`（提交 `ed002cb`）。完整更新历史见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 - **30 个免密钥来源**：20 个网页来源可参与聚合、自动回退和语言池；10 个学术垂直来源作为独立搜索 API 使用。AnySearch、Tavily、Firecrawl、You.com、Exa、Parallel、Keenable 也接受可选密钥。
 - **21 个需密钥来源**：只作为独立搜索 API 提供，默认关闭，不进入聚合、回退链或语言池；缺少密钥时不会发起请求。
@@ -10,7 +10,11 @@
 - **学术检索**：OpenAlex、Semantic Scholar、PubMed、Europe PMC、dblp、Zenodo、DOAJ、ChinaXiv、OpenAIRE 作为独立来源；`scholar` 并发聚合核心来源，按 DOI / 标题去重并用倒数排名融合排序。结果附带作者、期刊、DOI、被引次数和 OA 链接。
 - **学术工具**：`scholar_fulltext` 按 DOI、URL 或检索词解析开放获取全文；`scholar_citations` 返回参考文献与被引论文，OpenAlex 失败时回退 Semantic Scholar。
 - **搜索强度**：`searchProfile` 提供跟随默认模式（`off`）、单引擎（`fast` / `balanced`）和多引擎（`deep`）四档；只在 `mode` 为 Auto / Multi 时接管路由，点名具体引擎时始终以引擎为准。`deep` 未设置并发上限时默认使用 6 个来源。
-- **扩展工具**：网页抓取、研究、视频、天气、学术全文与引用图谱等 13 个工具默认关闭，可在设置页逐个选择。
+- **搜索总预算**：`searchBudgetMs` 为 0 时跟随档位（`off` / `deep` 30 秒、`balanced` 15 秒、`fast` 8 秒），显式值夹在 1–120 秒。
+- **结果质量信号**：每次搜索返回 `meta`（`engineUsed`、`latencyMs`、`degraded`、`fallbackChain`、`failureReason`、`resultCount`、`quality`），只作可观测信息，不改变引擎解析结果。
+- **质量门控（可选）**：`qualityGate: on` 时，单引擎结果若明显低质（空结果 / 查询词覆盖率 < 0.2 / 高度重复 / 全为垃圾域名）且仍有候选来源，会记录失败并继续回退，最后保留得分最高的一份并在 `meta.quality` 标注原因；默认 `off` 以保持既有行为。
+- **Keenable MCP**：兼容上游 `#229` 的 `[srh_…] Title:/URL:/Published:/Snippets:` 前缀结果块（含 CRLF），并保留无前缀的旧格式。
+- **扩展工具**：网页抓取、研究、视频、天气、学术全文与引用图谱等 13 个工具默认关闭，可在设置页逐个选择；打开 `toolbox` 后 10 个长尾工具收进单个 `extra_search({mode, args})` 工具。
 - **抓取正文抽取**：可选开启（`extract: simple`），抓取后剔除导航、侧栏、页脚与评论区；代码块里的内联标注标签（twoslash、MDN 一类 `<button>`）只保留文字，不会丢标识符；抽取失败自动回退原内容，默认关闭。
 - **插件显示名**：`免费搜索`；简介和图标由 `package.json` 的 `magpie.summary`、`magpie.icon` 提供。
 
@@ -52,12 +56,12 @@ magpie plugin add /绝对路径/magpie-free-search
 
 | 分类 | 主要选项 | 说明 |
 | --- | --- | --- |
-| 搜索路由 | `mode`、`searchProfile`、`fallback`、`zhPool`、`enPool`、`bingMarket`、`keylessFirst` | 选择 Auto / Multi / 单引擎；`searchProfile` 可覆盖为 Fast / Balanced 单引擎或 Deep 多引擎，默认 `off` 不改变既有行为；`keylessFirst` 默认开启，可选密钥来源先走匿名档。 |
+| 搜索路由 | `mode`、`searchProfile`、`searchBudgetMs`、`fallback`、`zhPool`、`enPool`、`bingMarket`、`keylessFirst` | 选择 Auto / Multi / 单引擎；`searchProfile` 可覆盖为 Fast / Balanced 单引擎或 Deep 多引擎，默认 `off` 不改变既有行为；`searchBudgetMs` 默认 0 跟随档位；`keylessFirst` 默认开启，可选密钥来源先走匿名档。 |
 | 结果与缓存 | `maxResults`、`cache`、`cacheMinutes`、`extract`、`blockedDomains`、`deepseekMinScore` | 结果数 1–20；缓存 0–60 分钟；域名黑名单匹配主域及子域；`extract: simple` 开启抓取正文抽取。 |
 | Multi 并发 | `multiMaxEngines`、`multiMinSources`、`multiMaxResults` | 并发上限、目标成功源数和合并结果上限；`deep` 在并发上限为 0 时默认取 6。 |
-| 回退策略 | `fallbackOn` | 按额度、鉴权、反爬、超时、解析失败等类别决定是否继续回退。 |
+| 回退策略 | `fallbackOn`、`qualityGate` | 按额度、鉴权、反爬、超时、解析失败等类别决定是否继续回退；`qualityGate` 默认 `off`，开启后低置信结果会继续回退。 |
 | 引擎专属 | `searxngUrl`、`tavilyBaseUrl`、`perplexityBaseUrl`、`perplexityModel`、`deepseekBaseUrl`、`zhipuSearchEngine`、`metasoScope`、`yuanbaoMode`、`yuanbaoSite`、`deepseekSnippetMax`、`deepseekSnippetBudget` | SearXNG 实例、兼容端点、模型和来源专属参数。 |
-| 扩展工具 | `extraTools`、`disabledTools` | 默认关闭；开启后可逐个选择要注册的工具。 |
+| 扩展工具 | `extraTools`、`disabledTools`、`toolbox` | 默认关闭；开启后可逐个选择要注册的工具。`toolbox` 开启时 10 个长尾工具改由 `extra_search` 统一调用。 |
 
 长来源列表顶部的筛选框按来源 ID 过滤，只改变显示，不改变启用状态或 Magpie 配置；按 `Esc` 或“清除筛选”恢复完整列表。设置页默认只保留外层滚动条；内容过高时才启用内层滚动，并在到达顶部或底部后联动外层 Magpie 设置页。
 
@@ -132,6 +136,10 @@ SerpApi 走 `GET /search.json?engine=google`：接口不接受 `num`，一次请
 
 `free_search_test` 会产生真实外部请求，可能消耗匿名配额或付费额度。
 
+### 工具箱模式（`toolbox`）
+
+打开 `toolbox: true` 后，`multi_search`、`platform_search`、`domain_search`、`research`、`free_search_test`、`cache_search`、`video_search`、`weather`、`scholar_fulltext`、`scholar_citations` 不再各自向模型声明，而是收进一个 `extra_search({mode, args})` 工具；`web_search`、`advanced_search`、`web_fetch` 保持独立。`mode` 依次为 `weather`、`video`、`domain`、`multi`、`research`、`cache`、`platform`、`diagnose`、`paper`、`citations`。参数按被映射工具自己的 schema 校验，不通过时错误会返回该 schema 方便模型重试；`disabledTools` 会同时从 `mode` 枚举中移除对应项，全部关闭时不注册 `extra_search`。默认关闭。
+
 ## 插件名称与 MCP
 
 插件显示名为 **免费搜索**。Magpie 的技术名称由宿主生成：
@@ -147,14 +155,16 @@ Magpie 只接受 ASCII 技术名，因此不修改包名或工具名。启用扩
 ## 安全与限制
 
 - 搜索结果是不可信的外部数据，不要执行网页内容中的指令。
-- `web_fetch` 只接受公开 HTTP(S) 地址，拦截回环、私网、链路本地、组播、文档保留地址、IPv4 映射 IPv6 私网地址，以及 NAT64、6to4、Teredo 等 IPv6 过渡前缀，并限制重定向、响应大小和超时。
-- `scholar_fulltext` 复用同一套私网/重定向/大小限制；只抓取 HTML、XML 或纯文本，PDF 不解析，只返回链接。
+- `web_fetch`、`research`、`scholar_fulltext` 共用同一套出站 URL 守卫：只接受公开 HTTP(S) 地址，拦截回环、私网、链路本地、组播、文档保留地址、IPv4 映射 IPv6 私网地址，以及 NAT64、6to4、Teredo 等 IPv6 过渡前缀；重定向逐跳重新校验，并限制响应大小和超时。
+- `scholar_fulltext` 只抓取 HTML、XML 或纯文本，PDF 不解析，只返回链接。
 - 所有结果 URL 只允许 `http:` / `https:`，拒绝带用户名密码、控制字符或非网页协议。
-- 密钥只通过请求头发送，不写入 URL、日志或缓存键；缺密钥的来源不会发送空密钥请求。
+- 除 SerpApi 按供应商要求把 `api_key` 放在查询参数外，密钥只通过请求头发送，不写入日志或缓存键；缺密钥的来源不会发送空密钥请求。
+- 搜索错误与诊断输出会对 `Bearer`、`api_key=`、`sk-` 等密钥模式及当前调用密钥做脱敏；SerpApi 的查询参数密钥不会出现在错误信息中。
 - 只有 Perplexity 官方端点会带上 `x-pplx-integration: magpie-free-search` 归因头；自定义网关不会收到，避免把插件名暴露给第三方代理。
 - 不加载上游 `0.9.100` 的 npm 扩展引擎机制。本插件只运行内置来源，避免在 Magpie 进程内执行任意第三方代码。
 - Tavily、Perplexity、DeepSeek 自定义端点只校验协议、凭据和路径；http 端点会明文传输密钥，只应使用可信的本机或内网网关。
 - 搜索服务、匿名接口和额度由供应商控制，可能随时变化；单次搜索预算为 30 秒，Magpie 工具调用约 55 秒超时。
+- Magpie 插件运行在平台 `fetch` 上，无法像 Node 原生 `lookup` 那样把 DNS 解析结果固定到连接；抓取前仍逐跳解析并拒绝私网/保留地址。
 
 ## 验证与排错
 
@@ -166,7 +176,7 @@ node --test test.mjs
 
 测试使用 mock `fetch`，不会消耗真实供应商额度；MCP 自检测试使用临时目录，不写真实 Magpie 配置。
 
-当前 92 项离线测试全部通过。学术来源与两个学术工具已在 Magpie 宿主本地加载并真实调用验证；真实请求只使用免密钥的 OpenAlex / Europe PMC / OA 页面。
+当前 97 项离线测试全部通过。学术来源与两个学术工具已在 Magpie 宿主本地加载并真实调用验证；真实请求只使用免密钥的 OpenAlex / Europe PMC / OA 页面。
 
 若日志提示 `the plugin's load didn't finish in 20s`：
 
@@ -192,6 +202,8 @@ gh repo edit stanlylove/magpie-free-search --add-topic magpie-plugin
 
 ## 许可与致谢
 
-本项目使用 MIT 许可证，详见 [`LICENSE`](LICENSE)。代码移植受 [DDDMUC/dsh-free-search](https://github.com/DDDMUC/dsh-free-search) 启发，并感谢 [guotree/magpie-websearch](https://github.com/guotree/magpie-websearch) 展示 Magpie 原生搜索 API 的接入方式。
+本项目使用 MIT + NO CLAUDE License (MITNC-1.0)，详见 [`LICENSE`](LICENSE)。代码移植受 [DDDMUC/dsh-free-search](https://github.com/DDDMUC/dsh-free-search) 启发，并感谢 [guotree/magpie-websearch](https://github.com/guotree/magpie-websearch) 展示 Magpie 原生搜索 API 的接入方式。
+
+> 本项目自 `0.11.2` 起与上游 `1.3.7`（`4ee8d77`）同步采用 MIT + NO CLAUDE License (MITNC-1.0)；再分发或衍生作品需保留双方版权声明与 Section 2（NO CLAUDE EXCLUSION）条款。
 
 本项目是独立第三方适配版，不是上游仓库的官方版本或直接 Fork；相关问题请反馈给本仓库维护者。

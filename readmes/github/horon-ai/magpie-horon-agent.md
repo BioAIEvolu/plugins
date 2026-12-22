@@ -28,6 +28,43 @@ Unofficial, on GitHub. The source lives in
 is a copy that every change on `dev` updates, because magpie installs a plugin
 from a repository's root only.
 
+## Subagent models
+
+Check that `horon agents --help` lists `set` before using these fields.
+Horon v0.1.31 does not recognize `[subagents.<name>]`.
+
+After choosing Horon's main model, open **Agents → Horon → Settings**. Each of
+`default`, `plan`, `memory`, `worker`, `reviewer`, `tiny`, `scout` and
+`security-reviewer` has two fields:
+
+- **Subagent model (`<role>`)**: an ID from `magpie models horon`, or `inherit`
+  for the parent's model.
+- **Subagent effort (`<role>`)**: `none`, `minimal`, `low`, `medium`, `high`,
+  `xhigh` or `max`, or `inherit` for the parent's effort.
+
+The `default` role handles tasks with no matching role. Start a new session
+after changing the settings.
+
+The same fields are available from the terminal. Replace `group/my-plans`
+with an ID from your list.
+
+```sh
+magpie horon subagent-scout group/my-plans
+magpie horon subagent-scout-effort high
+magpie horon subagent-reviewer inherit
+magpie horon subagent-scout default
+magpie horon subagent-scout-effort default
+```
+
+Each model field edits only `model` and each effort field only `effort` in
+`[subagents.<name>]`. Clearing a field or using `default` removes that override
+so Horon can use the role definition and its usual fallback settings. An effort
+the chosen model does not offer moves to the strongest level it does offer. For
+a custom role, use `horon agents set <name> --model <id> --effort <level>`.
+
+These are persistent Horon settings. Disconnecting magpie leaves them in
+place. Clear any magpie-only IDs before switching to a different provider.
+
 ## What magpie writes
 
 Picking a model writes a `magpie-plugin` profile into `~/.horon/config.toml` and
@@ -61,7 +98,7 @@ models = [{ id = "group/my-plans", reasoning = true, context_window = 1048576, i
 Your other profiles, comments and settings stay, a `[providers.magpie]` you
 wrote by hand included: the plugin's profile has a name of its own because
 magpie cannot rewrite a profile whose models are `[[…models]]` tables. Picking
-Horon's own model again, or switching it off, puts every key back as it was and
+Horon's own model again, or switching it off, restores the provider and main model and
 takes `[providers.magpie-plugin]` out. Horon reads `config.toml` when a session
 starts: start a new session after a change.
 
