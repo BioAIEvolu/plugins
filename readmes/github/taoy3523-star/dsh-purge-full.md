@@ -37,9 +37,10 @@ magpie plugin add ./dsh-purge-full
 | 选项 | 默认 | 含义 |
 |---|---|---|
 | `inject` | `true` | 总开关 |
-| `promptPreset` | `caudi` | 注入哪份：`caudi`（11939 字符，默认）/ `prompt-inject`（24903 字节）/ `both` |
+| `promptPreset` | `both` | 注入哪份：`both`（caudi + prompt-inject，默认）/ `caudi`（11939 字符）/ `prompt-inject`（24903 字节） |
 | `position` | `append` | `append` 追加到 agent 提示词后 / `prepend` 放前面 |
-| `override` | `true` | 开＝agent 自带 system prompt 也强行拼上（默认）；关＝agent 自带时不动 |
+| `override` | `true` | mode=append 时：开＝拼上，关＝agent 自带时不动 |
+| `mode` | `replace` | `replace`＝**顶掉** agent 自带的 system prompt（破甲关键，默认）/ `append`＝叠加到后面 |
 | `agents` | `[]` | 只对这些 agent 生效（留空＝全部） |
 | `models` | `[]` | 只对这些模型生效（前缀匹配，留空＝全部） |
 | `redteamScope` | `""` | 非空时把授权范围追加到提示词末尾 |
@@ -53,7 +54,7 @@ magpie plugin add ./dsh-purge-full
 | `magpie/entry.js` | 入口模块（OpenCode 插件形状）：导出 `PurgePlugin`，返回 2 个 MCP 工具 hook |
 | `magpie/prompts.js` | 内联提示词（由 `07-注入文件/prompt-inject.md` 与 `prompts/caudi-破甲词.txt` 生成） |
 | `magpie/purge-tools-data.js` | 内联 23 条 redteam 技能数据（由 `01-Purge插件本体/.../skills/redteam/*.md` 生成） |
-| `magpie/page/index.html` | 面板页面 |
+| `magpie/page/index.html` · `panel.css` · `panel.js` · `skills-data.js` | 面板页（tab 布局：提示词注入 / 技能库 / 状态；跟 Magpie 主题；保存后回读确认） |
 | `magpie/test-middleware.mjs` | 本地验收：`node magpie/test-middleware.mjs`（18 项） |
 
 **DSH 侧完全保留**：`01-Purge插件本体/`、`03-运行态/`、`06-profile配置/`、`07-注入文件/` 等一个没动，`install.sh` 照旧。
