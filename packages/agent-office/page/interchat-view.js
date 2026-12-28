@@ -129,7 +129,7 @@
       this.seen = nextSeen
       this.groups = []
       this.harvestWorkMap(list)
-      // A stale re-baseline defers one fresh ingest (W2044). A baseline that
+      // A stale re-baseline defers one fresh ingest. A baseline that
       // already contains new events is itself fresh and must not swallow C.
       this.baselineOnNextIngest = deferNext ?? (wasInitialized && !hasNewEvent)
       this.initialized = true
@@ -388,7 +388,7 @@
     const work = normalizeWorkRef(group.recipients.find((item) => item.workRef)?.workRef || "")
     return String(group.senderTitle || "?") + " → " + names.join(", ") + " · " + group.kind + (work ? " · " + work : "")
   }
-  // Room name is KEPT (user 14:52 / 14:55), with only the room part truncated like avatar tags (first 8 code points + …).
+  // Keep the room name with only the room part truncated like avatar tags (first 8 code points).
   const ROOM_NAME_KEEP_CHARS = 8
   function roomShortName(room) { return codePointSlice(room, ROOM_NAME_KEEP_CHARS + 1) } // keep 8 chars then add …
   function titleLabelOf(title) {
@@ -405,7 +405,7 @@
     const sender = shortDisplayName(group.senderTitle)
     const kind = kindLabelOf(group.kind, lang)
     const work = normalizeWorkRef(group.recipients.find((item) => item.workRef)?.workRef || "")
-    // Format (user 14:55): 发送方 → 接收方 · 群名截断… · kind · #W编号
+    // Label format: sender to recipient(s) with optional room segment and kind and workRef
     const roomFull = group.recipients.slice(0, 2).map((item) => roomNameOf(item.title)).find(Boolean) || roomNameOf(group.senderTitle) || ""
     const roomPart = roomFull ? roomShortName(roomFull) : ""
     const roomSeg = roomPart && !names.includes(roomPart) ? " · " + roomPart : ""
@@ -454,6 +454,9 @@
     receiverRim: 44,
     insetStart: 4,
     insetEnd: 8,
+    minChordGap: 24,
+    minDrawSpan: 6,
+    biLaneOffset: 15,
     curveSamples: 80,
     maxChevrons: 384,
     maxBeads: 640,
@@ -838,13 +841,17 @@
               const canonicalKey = group.senderKey < recipient.key ? group.senderKey + "|" + recipient.key : recipient.key + "|" + group.senderKey
               const dirKey = group.senderKey + ">" + recipient.key
               const biDirs = pairDirMap.get(canonicalKey)
-              const laneShift = biDirs && biDirs.size > 1 ? ((biDirs.has(dirKey) && group.senderKey < recipient.key) || (group.senderKey > recipient.key && !biDirs.has(dirKey)) ? 0 : 0) : 0
-              const sideSign = group.senderKey < recipient.key ? 1 : -1
-              const shift = biDirs && biDirs.size > 1 ? sideSign * 15 : 0
-              void laneShift
+              // nx/ny already follow this group's sender->receiver u, so constant +offset puts
+              // opposite directions on opposite sides (+offset*n vs +offset*(-n)); old sideSign double-flipped them onto the same lane.
+              void dirKey
+              const shift = biDirs && biDirs.size > 1 ? BAND_STYLE.biLaneOffset : 0
               const nx = -uy, ny = ux
-              const x1 = fcx + ux * BAND_STYLE.senderRim + nx * shift, y1 = fcy + uy * BAND_STYLE.senderRim + ny * shift
-              const x2 = tcx - ux * BAND_STYLE.receiverRim + nx * shift, y2 = tcy - uy * BAND_STYLE.receiverRim + ny * shift
+              // scale rims to center distance so x1/x2 never cross along ux (fixed 46/44 rims crossed at cdist < 90px).
+              const rimBudget = Math.max(0, cdist - BAND_STYLE.minChordGap)
+              const rimScale = Math.min(1, rimBudget / (BAND_STYLE.senderRim + BAND_STYLE.receiverRim))
+              const rFrom = BAND_STYLE.senderRim * rimScale, rTo = BAND_STYLE.receiverRim * rimScale
+              const x1 = fcx + ux * rFrom + nx * shift, y1 = fcy + uy * rFrom + ny * shift
+              const x2 = tcx - ux * rTo + nx * shift, y2 = tcy - uy * rTo + ny * shift
               const dx = x2 - x1, dy = y2 - y1
               const hyp = Math.hypot(dx, dy) || 1
               const bend = Math.min(44, hyp * 0.075)
@@ -904,15 +911,18 @@
               path.setAttribute("filter", "none")
               path.style.display = ""
 
-              const s0 = BAND_STYLE.insetStart
-              const s1 = Math.max(s0 + 24, curve.length - BAND_STYLE.insetEnd)
-              const span = s1 - s0
-              if (span < 30) continue
+              // clamp s0/s1 inside [0, curve.length] so short corridors never extrapolate past t=1.
+              const insetScale = Math.min(1, curve.length / 100)
+              const s0 = BAND_STYLE.insetStart * insetScale
+              const s1 = Math.max(s0, curve.length - BAND_STYLE.insetEnd * insetScale)
+              const span = Math.max(0, s1 - s0)
+              if (span < BAND_STYLE.minDrawSpan) continue
 
               // 全局归一化相位：所有车道共享同一 phase01（travelPx / loopPx），推进 loopPx 后整屏所有元素逐字节复原
               const phase01 = mod(travelPx / BAND_STYLE.loopPx, 1)
               const nominal = span < 220 ? BAND_STYLE.shortSpacing : BAND_STYLE.spacing
-              const count = Math.max(4, Math.round(span / nominal))
+              // do not stack 4 overlapping chevrons on a tiny corridor; scale count with real span.
+              const count = Math.max(1, Math.round(span / nominal))
               const spacingWave = BAND_STYLE.loopPx / BAND_STYLE.wavesPerCorridor
 
               // 1) 流动能量光芯 streak（dash 周期 = span / wavesPerCorridor，与 phase01 同步，回绕无缝）
@@ -969,7 +979,8 @@
               // 4) 双层灯管箭头（外管色层 + 内亮芯）＋ 切向速度拉伸 ＋ 前向透视大小梯度
               for (let k = 0; k < count; k++) {
                 if (chevUsed >= chevrons.length) break
-                const u = mod(k / count + phase01, 1)
+                // on short spans (<120px) place chevrons at span centers so count=1 never lands at u=0 (edgeEnv=0 cull).
+                const u = mod((span < 120 ? (k + 0.5) / count : k / count) + phase01, 1)
                 const along = u * span
                 const fadePx = Math.min(36, span * 0.14)
                 const edgeEnv = smoothstep(Math.min(along, span - along) / fadePx)
