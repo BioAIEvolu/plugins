@@ -12,6 +12,7 @@
     "page/avatar.js",
     "page/scene.js",
     "page/app.js",
+    "page/interchat-view.js",
     "page/icon.svg",
     "page/scene3d.js",
     "page/three.min.js",
